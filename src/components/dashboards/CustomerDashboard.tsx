@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -13,7 +14,6 @@ import {
   Phone,
   Search,
   Send,
-  ShoppingBag,
   Star,
   Store,
   X,
@@ -94,8 +94,8 @@ export function CustomerDashboard({
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [lightboxImg, setLightboxImg] = useState<LightboxImageState | null>(null);
 
-  // Order / Enquiry Modal State
-  const [orderTarget, setOrderTarget] = useState<{ product: Product; type: 'order' | 'enquiry' } | null>(null);
+  // Product Enquiry Modal State (Enquiry-only — no direct online ordering)
+  const [orderTarget, setOrderTarget] = useState<{ product: Product } | null>(null);
   const [orderQty, setOrderQty] = useState(1);
   const [orderPhone, setOrderPhone] = useState(user.mobile || '');
   const [orderNotes, setOrderNotes] = useState('');
@@ -356,10 +356,10 @@ export function CustomerDashboard({
     });
   };
 
-  const openOrderModal = (product: Product, type: 'order' | 'enquiry') => {
+  const openEnquiryModal = (product: Product) => {
     setOrderQty(1);
     setOrderNotes('');
-    setOrderTarget({ product, type });
+    setOrderTarget({ product });
   };
 
   const handlePlaceOrderSubmit = async (e: React.FormEvent) => {
@@ -388,22 +388,21 @@ export function CustomerDashboard({
             subtotal: prod.price * qty,
           },
         ],
-        orderType: orderTarget.type,
+        orderType: 'enquiry',
         notes: orderNotes.trim(),
       });
       handleContactAction(prod, 'inquiry');
-      const label = orderTarget.type === 'enquiry' ? 'Enquiry sent' : 'Order placed';
       setOrderTarget(null);
       setSelectedProduct(null);
       setSelectedBizId(null);
       setSubTab('orders');
       setFeedback({
         type: 'ok',
-        text: `${label} for ${qty}x ${prod.name} with ${ownerBiz?.name || prod.businessName}! Track status live in My Orders.`,
+        text: `Enquiry sent for ${qty}× ${prod.name} to ${ownerBiz?.name || prod.businessName}! Track replies live in My Enquiries.`,
       });
       await onRefresh();
     } catch (err: unknown) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not place order.' });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not send enquiry.' });
     } finally {
       setPlacingOrder(false);
     }
@@ -751,7 +750,7 @@ export function CustomerDashboard({
                         <div
                           key={prod.id}
                           onClick={() => handleOpenProduct(prod, 'browse')}
-                          className="group border border-slate-200 rounded-xl overflow-hidden bg-white hover:border-indigo-200 hover:shadow-md transition-all cursor-pointer flex flex-col"
+                          className="group card-cute-float border border-slate-200 rounded-xl overflow-hidden bg-white hover:border-indigo-200 cursor-pointer flex flex-col"
                         >
                           <div className="border-b border-slate-200">
                             <LandscapeImage16x9
@@ -782,29 +781,30 @@ export function CustomerDashboard({
                                   {pStats ? `${pStats.avg.toFixed(1)} (${pStats.count})` : 'Unrated'}
                                 </span>
                               </div>
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
+                              {biz.contactPhone && (
+                                <a
+                                  href={`tel:${biz.contactPhone}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    openOrderModal(prod, 'order');
+                                    handleContactAction(prod, 'contact');
                                   }}
-                                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#0F172A] text-white rounded-lg hover:bg-[#1E1B4B] cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#4F46E5]"
                                 >
-                                  <ShoppingBag className="w-3.5 h-3.5" />
-                                  Order Now
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openOrderModal(prod, 'enquiry');
-                                  }}
-                                  className="px-3 py-1.5 text-xs font-semibold border border-indigo-200 bg-indigo-50 text-[#4F46E5] rounded-lg hover:bg-indigo-100 cursor-pointer"
-                                >
-                                  Enquire
-                                </button>
-                              </div>
+                                  <Phone className="w-3.5 h-3.5 text-[#4F46E5]" />
+                                  {biz.contactPhone}
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEnquiryModal(prod);
+                                }}
+                                className="btn-cute-tap w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#4F46E5] text-white rounded-lg hover:bg-indigo-700 cursor-pointer"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                Enquire Now
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -924,7 +924,7 @@ export function CustomerDashboard({
 
   return (
     <div className="space-y-6">
-      {/* ONLY 3 PRIMARY NAVIGATION SECTIONS */}
+      {/* Primary Navigation Tabs with sliding spring pill */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-xl w-fit">
           {(
@@ -932,23 +932,33 @@ export function CustomerDashboard({
               { id: 'businesses', label: `Nearby Businesses (${businesses.length})` },
               { id: 'compare', label: 'Price Comparison' },
               { id: 'reviews', label: `Ratings and Reviews (${reviews.length})` },
-              { id: 'orders', label: `My Orders (${orders.length})` },
+              { id: 'orders', label: `My Enquiries (${orders.length})` },
             ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                setSubTab(t.id);
-                if (t.id !== 'businesses') setSelectedBizId(null);
-              }}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                subTab === t.id ? 'bg-white text-[#0F172A] shadow-xs' : 'text-slate-600 hover:text-[#0F172A]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ).map((t) => {
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setSubTab(t.id);
+                  if (t.id !== 'businesses') setSelectedBizId(null);
+                }}
+                className={`relative px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                  active ? 'text-[#0F172A]' : 'text-slate-600 hover:text-[#0F172A]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="customer-tab-bg"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -967,6 +977,13 @@ export function CustomerDashboard({
         </div>
       )}
 
+      {/* Smooth animated section wrapper */}
+      <motion.div
+        key={`${subTab}_${selectedBiz ? selectedBiz.id : 'list'}`}
+        initial={{ opacity: 0, y: 12, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+      >
       {/* ============ TAB 1: NEARBY BUSINESSES (OR BUSINESS DETAIL PAGE) ============ */}
       {subTab === 'businesses' &&
         (selectedBiz ? (
@@ -1032,7 +1049,7 @@ export function CustomerDashboard({
                     <div
                       key={biz.id}
                       onClick={() => handleOpenBusiness(biz, 'about')}
-                      className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:border-indigo-200 hover:shadow-md transition-all cursor-pointer"
+                      className="group card-cute-float bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:border-indigo-200 cursor-pointer"
                     >
                       <div className="border-b border-slate-200">
                         <LandscapeImage16x9
@@ -1374,22 +1391,22 @@ export function CustomerDashboard({
         </div>
       )}
 
-      {/* ============ TAB 4: MY ORDERS & ENQUIRIES ============ */}
+      {/* ============ TAB 4: MY ENQUIRIES ============ */}
       {subTab === 'orders' && (
         <div className="grid lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
-                  <h3 className="font-display font-bold text-base text-[#0F172A]">My Orders &amp; Enquiries</h3>
-                  <p className="text-xs text-slate-500">Order statuses update live when business owners respond.</p>
+                  <h3 className="font-display font-bold text-base text-[#0F172A]">My Enquiries</h3>
+                  <p className="text-xs text-slate-500">Enquiry statuses and shop replies update live in real time.</p>
                 </div>
                 <span className="font-mono text-xs font-semibold text-slate-600">{orders.length} total</span>
               </div>
               {orders.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">
-                  <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                  You have not placed any orders or enquiries yet. Open any business in Nearby Businesses to order.
+                  <MessageSquare className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  You have not sent any enquiries yet. Open any business in Nearby Businesses and tap Enquire Now on a product.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
@@ -1412,15 +1429,15 @@ export function CustomerDashboard({
                           <div>
                             <h4 className="font-display font-bold text-base text-[#0F172A]">
                               {ord.businessName}
-                              <span className="ml-2 text-xs font-medium text-slate-500 capitalize">({ord.orderType})</span>
+                              <span className="ml-2 text-xs font-medium text-slate-500 capitalize">({ord.orderType === 'order' ? 'previous order' : 'enquiry'})</span>
                             </h4>
                             <p className="text-xs text-slate-500">
-                              {formatOrderDate(ord.createdAt)} · Total:{' '}
+                              {formatOrderDate(ord.createdAt)} · Estimated:{' '}
                               <span className="font-mono font-semibold text-[#0F172A]">{formatINR(ord.totalAmountINR)}</span>
                             </p>
                           </div>
                           <span className={`px-2.5 py-1 text-xs font-semibold rounded-lg border ${tone}`}>
-                            {ord.status}
+                            {ord.status === 'Order Placed' ? 'Enquiry Sent' : ord.status}
                           </span>
                         </div>
 
@@ -1499,7 +1516,7 @@ export function CustomerDashboard({
             <div className="flex-1 p-4 space-y-2.5 overflow-y-auto max-h-[300px]">
               {connections.length === 0 ? (
                 <p className="py-10 text-center text-xs text-slate-500">
-                  Direct replies from shops about your orders or enquiries appear here.
+                  Direct replies from shops about your enquiries appear here.
                 </p>
               ) : activeMessages.length === 0 ? (
                 <p className="py-10 text-center text-xs text-slate-500">No messages yet.</p>
@@ -1538,6 +1555,7 @@ export function CustomerDashboard({
           </div>
         </div>
       )}
+      </motion.div>
 
       {/* ============ PRODUCT DETAIL MODAL (16:9 GALLERY + PRODUCT-ONLY REVIEWS) ============ */}
       {selectedProduct && (() => {
@@ -1555,7 +1573,7 @@ export function CustomerDashboard({
             }}
             className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
           >
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto relative space-y-5">
+            <div className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto relative space-y-5 shadow-xl">
               <button
                 type="button"
                 onClick={() => setSelectedProduct(null)}
@@ -1628,34 +1646,44 @@ export function CustomerDashboard({
                 <p className="text-sm text-slate-600 leading-relaxed">{selectedProduct.description}</p>
               )}
 
-              {/* Order / Enquiry + Direct Contact Actions */}
+              {/* Enquiry Only + Prominent Business Owner Phone Number */}
               {ownerBiz && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openOrderModal(selectedProduct, 'order')}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F172A] text-white rounded-lg hover:bg-[#1E1B4B] cursor-pointer"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      Place Order ({formatINR(selectedProduct.price)})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openOrderModal(selectedProduct, 'enquiry')}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold border border-indigo-200 bg-indigo-50 text-[#4F46E5] rounded-lg hover:bg-indigo-100 cursor-pointer"
-                    >
-                      Send Enquiry
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                    <span className="text-xs font-medium text-slate-600">Or contact {ownerBiz.name} directly:</span>
+                <div className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-200/80 space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => openEnquiryModal(selectedProduct)}
+                    className="btn-cute-tap w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold bg-[#4F46E5] text-white rounded-xl hover:bg-indigo-700 cursor-pointer shadow-sm"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    Enquire Now
+                  </button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-indigo-200/60">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-white border border-indigo-200 flex items-center justify-center shrink-0">
+                        <Phone className="w-4 h-4 text-[#4F46E5]" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-medium text-slate-500">Business Owner Number</p>
+                        {ownerBiz.contactPhone ? (
+                          <a
+                            href={`tel:${ownerBiz.contactPhone}`}
+                            onClick={() => handleContactAction(selectedProduct, 'contact')}
+                            className="font-mono text-sm font-bold text-[#0F172A] hover:text-[#4F46E5] tabular-nums"
+                          >
+                            {ownerBiz.contactPhone}
+                          </a>
+                        ) : (
+                          <p className="text-xs text-slate-500">Not provided yet — send an enquiry above</p>
+                        )}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {ownerBiz.contactPhone && (
                         <a
                           href={`tel:${ownerBiz.contactPhone}`}
                           onClick={() => handleContactAction(selectedProduct, 'contact')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                          className="btn-cute-tap inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
                         >
                           <Phone className="w-3.5 h-3.5 text-[#4F46E5]" />
                           Call
@@ -1663,9 +1691,9 @@ export function CustomerDashboard({
                       )}
                       {ownerBiz.contactEmail && (
                         <a
-                          href={`mailto:${ownerBiz.contactEmail}?subject=${encodeURIComponent(`Inquiry: ${selectedProduct.name}`)}`}
+                          href={`mailto:${ownerBiz.contactEmail}?subject=${encodeURIComponent(`Enquiry: ${selectedProduct.name}`)}`}
                           onClick={() => handleContactAction(selectedProduct, 'inquiry')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                          className="btn-cute-tap inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
                         >
                           <Mail className="w-3.5 h-3.5 text-[#4F46E5]" />
                           Email
@@ -1676,7 +1704,7 @@ export function CustomerDashboard({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => handleContactAction(selectedProduct, 'maps')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                        className="btn-cute-tap inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         Maps
@@ -1746,7 +1774,7 @@ export function CustomerDashboard({
           }}
           className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 relative space-y-4 shadow-xl">
+          <div className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 relative space-y-4 shadow-xl">
             <button
               type="button"
               onClick={() => setOrderTarget(null)}
@@ -1756,15 +1784,22 @@ export function CustomerDashboard({
             </button>
             <div>
               <p className="text-xs font-semibold text-[#4F46E5]">{orderTarget.product.businessName}</p>
-              <h3 className="font-display font-bold text-xl text-[#0F172A]">
-                {orderTarget.type === 'enquiry' ? 'Send Product Enquiry' : 'Place Order'}
-              </h3>
+              <h3 className="font-display font-bold text-xl text-[#0F172A]">Enquire Now</h3>
               <p className="text-sm text-slate-600 mt-0.5">{orderTarget.product.name}</p>
+              {bizMap.get(orderTarget.product.businessId)?.contactPhone && (
+                <a
+                  href={`tel:${bizMap.get(orderTarget.product.businessId)!.contactPhone}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#4F46E5] mt-1.5 hover:underline"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  {bizMap.get(orderTarget.product.businessId)!.contactPhone}
+                </a>
+              )}
             </div>
             <form onSubmit={handlePlaceOrderSubmit} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Quantity</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Estimated Quantity</label>
                   <input
                     type="number"
                     min="1"
@@ -1775,14 +1810,14 @@ export function CustomerDashboard({
                   />
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <p className="text-[11px] text-slate-500">Total (INR)</p>
+                  <p className="text-[11px] text-slate-500">Est. Value (INR)</p>
                   <p className="font-mono text-base font-bold text-[#0F172A] tabular-nums">
                     {formatINR(orderTarget.product.price * Math.max(1, orderQty || 1))}
                   </p>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Contact Phone</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Your Contact Phone</label>
                 <input
                   type="text"
                   required
@@ -1793,25 +1828,21 @@ export function CustomerDashboard({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Notes / Delivery Instructions</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Enquiry Message</label>
                 <textarea
                   rows={3}
                   value={orderNotes}
                   onChange={(e) => setOrderNotes(e.target.value)}
-                  placeholder={orderTarget.type === 'enquiry' ? 'Ask about availability, customization, or bulk pricing...' : 'Pickup time, flavor preferences, or address...'}
+                  placeholder="Ask about availability, pricing, customization, or pickup timing..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
               <button
                 type="submit"
                 disabled={placingOrder}
-                className="w-full py-2.5 bg-[#0F172A] text-white text-sm font-semibold rounded-lg hover:bg-[#1E1B4B] disabled:opacity-60 cursor-pointer"
+                className="btn-cute-tap w-full py-2.5 bg-[#4F46E5] text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
               >
-                {placingOrder
-                  ? 'Sending...'
-                  : orderTarget.type === 'enquiry'
-                    ? 'Send Enquiry to Shop'
-                    : `Confirm Order (${formatINR(orderTarget.product.price * Math.max(1, orderQty || 1))})`}
+                {placingOrder ? 'Sending Enquiry...' : 'Send Enquiry Now'}
               </button>
             </form>
           </div>

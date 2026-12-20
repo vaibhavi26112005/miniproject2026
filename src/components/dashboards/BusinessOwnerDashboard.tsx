@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
-  Bell,
   Calendar,
   Check,
   Download,
@@ -37,7 +37,6 @@ import type {
   Job,
   JobApplication,
   Message,
-  NotificationItem,
   OrderStatus,
   Product,
   ProductContactEvent,
@@ -65,8 +64,6 @@ import {
   formatRequestStatusLabel,
   listBusinessImages,
   listProductImages,
-  markAllNotificationsRead,
-  markNotificationRead,
   respondToConnectionRequest,
   saveBusinessImageRecord,
   saveProductImageRecord,
@@ -206,7 +203,6 @@ type OwnerSubTab =
   | 'investor_requests'
   | 'orders'
   | 'network'
-  | 'notifications'
   | 'history';
 
 interface BusinessOwnerDashboardProps {
@@ -222,7 +218,6 @@ interface BusinessOwnerDashboardProps {
   connections: Connection[];
   messages: Message[];
   orders: CustomerOrder[];
-  notifications: NotificationItem[];
   emailLogs: EmailDeliveryLog[];
   requestedTab?: { tab: string; nonce: number } | null;
   salesRecords: SalesRecord[];
@@ -247,7 +242,6 @@ export function BusinessOwnerDashboard({
   connections,
   messages,
   orders,
-  notifications,
   emailLogs,
   requestedTab,
   salesRecords,
@@ -425,10 +419,6 @@ export function BusinessOwnerDashboard({
     () => activeOrdersList.filter((o) => !['Delivered', 'Completed', 'Cancelled'].includes(o.status)).length,
     [activeOrdersList],
   );
-  const unreadNotifCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications],
-  );
 
   // Sync activeConnId when new connections arrive in real time
   useEffect(() => {
@@ -453,7 +443,7 @@ export function BusinessOwnerDashboard({
       orders: 'orders',
       network: 'network',
       messages: 'network',
-      notifications: 'notifications',
+      notifications: 'network',
       history: 'history',
     };
     const next = map[requestedTab.tab];
@@ -1187,11 +1177,12 @@ export function BusinessOwnerDashboard({
     setSavingAction(true);
     try {
       await updateCustomerOrderStatus(orderActionModal.order, orderActionModal.status, orderActionModal.ownerResponse);
-      notify('ok', `Order updated to "${orderActionModal.status}" and customer notified.`);
+      const kind = orderActionModal.order.orderType === 'enquiry' ? 'Enquiry' : 'Order';
+      notify('ok', `${kind} updated to "${orderActionModal.status}" and customer notified.`);
       setOrderActionModal(null);
       await onRefresh();
     } catch (err: unknown) {
-      notify('err', err instanceof Error ? err.message : 'Could not update order.');
+      notify('err', err instanceof Error ? err.message : 'Could not update enquiry.');
     } finally {
       setSavingAction(false);
     }
@@ -1268,21 +1259,30 @@ export function BusinessOwnerDashboard({
             { id: 'jobs', label: `Job Applications (${pendingAppsCount > 0 ? pendingAppsCount : activeApplications.length})` },
             { id: 'opportunities', label: 'Opportunities' },
             { id: 'investor_requests', label: `Investor Requests (${pendingReqCount})` },
-            { id: 'orders', label: `Customer Orders (${activeOrdersCount})` },
+            { id: 'orders', label: `Customer Enquiries (${activeOrdersCount})` },
             { id: 'network', label: `Messages (${connections.length})` },
-            { id: 'notifications', label: `Notifications (${unreadNotifCount})` },
             { id: 'history', label: 'History' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setSubTab(t.id as OwnerSubTab)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                subTab === t.id ? 'bg-white text-[#0F172A]' : 'text-slate-600 hover:text-[#0F172A]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ].map((t) => {
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setSubTab(t.id as OwnerSubTab)}
+                className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active ? 'text-[#0F172A]' : 'text-slate-600 hover:text-[#0F172A]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="owner-tab-bg"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1301,6 +1301,13 @@ export function BusinessOwnerDashboard({
         </div>
       )}
 
+      {/* Smooth animated section wrapper */}
+      <motion.div
+        key={subTab}
+        initial={{ opacity: 0, y: 12, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+      >
       {subTab === 'overview' && (
         <div className="space-y-6">
           {/* Live Incoming Activity Alert Strip */}
@@ -1308,7 +1315,7 @@ export function BusinessOwnerDashboard({
             <button
               type="button"
               onClick={() => setSubTab('jobs')}
-              className="text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
+              className="card-cute-float text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium text-slate-500">Job Applications</p>
@@ -1322,7 +1329,7 @@ export function BusinessOwnerDashboard({
             <button
               type="button"
               onClick={() => setSubTab('investor_requests')}
-              className="text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
+              className="card-cute-float text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium text-slate-500">Investor Requests</p>
@@ -1336,28 +1343,28 @@ export function BusinessOwnerDashboard({
             <button
               type="button"
               onClick={() => setSubTab('orders')}
-              className="text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
+              className="card-cute-float text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-slate-500">Customer Orders</p>
+                <p className="text-xs font-medium text-slate-500">Customer Enquiries</p>
                 <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${activeOrdersCount > 0 ? 'bg-indigo-50 text-[#4F46E5] border-indigo-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
                   {activeOrdersCount} Active
                 </span>
               </div>
               <p className="font-mono text-2xl font-bold text-[#0F172A] tabular-nums mt-1">{activeOrdersList.length}</p>
-              <p className="text-[11px] text-slate-500 mt-1">Track &amp; fulfil orders/enquiries →</p>
+              <p className="text-[11px] text-slate-500 mt-1">Review &amp; reply to enquiries →</p>
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('notifications')}
-              className="text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
+              onClick={() => setSubTab('network')}
+              className="card-cute-float text-left bg-white border border-slate-200 hover:border-[#4F46E5] rounded-xl p-4 transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-slate-500">Unread Alerts</p>
-                <Bell className="w-4 h-4 text-[#4F46E5]" />
+                <p className="text-xs font-medium text-slate-500">Messages</p>
+                <MessageSquare className="w-4 h-4 text-[#4F46E5]" />
               </div>
-              <p className="font-mono text-2xl font-bold text-[#0F172A] tabular-nums mt-1">{unreadNotifCount}</p>
-              <p className="text-[11px] text-slate-500 mt-1">Open real-time notifications →</p>
+              <p className="font-mono text-2xl font-bold text-[#0F172A] tabular-nums mt-1">{connections.length}</p>
+              <p className="text-[11px] text-slate-500 mt-1">Chat with customers &amp; partners →</p>
             </button>
           </div>
 
@@ -2949,10 +2956,10 @@ export function BusinessOwnerDashboard({
             <div>
               <h3 className="font-display font-bold text-lg text-[#0F172A] flex items-center gap-2">
                 <ShoppingBag className="w-5 h-5 text-[#4F46E5]" />
-                Customer Orders &amp; Enquiries ({activeOrdersList.length})
+                Customer Enquiries ({activeOrdersList.length})
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Orders and product enquiries placed by customers appear here immediately in ₹ INR.
+                Product enquiries sent by customers appear here immediately in ₹ INR.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -2966,19 +2973,19 @@ export function BusinessOwnerDashboard({
                   type="button"
                   onClick={() =>
                     setConfirmClearModal({
-                      title: `Clear ${completedActiveOrders.length} completed orders?`,
+                      title: `Clear ${completedActiveOrders.length} completed enquiries?`,
                       description:
-                        'Completed and cancelled orders will move out of your active list and stay safely in History. Customers retain their own order history.',
+                        'Completed and cancelled enquiries will move out of your active list and stay safely in History. Customers retain their own enquiry history.',
                       confirmLabel: 'Clear Completed',
                       tone: 'neutral',
                       action: async () => {
                         await Promise.all(completedActiveOrders.map((o) => setCustomerOrderCleared(o.id, true)));
                         await onRefresh();
-                        notify('ok', `Cleared ${completedActiveOrders.length} completed orders.`);
+                        notify('ok', `Cleared ${completedActiveOrders.length} completed enquiries.`);
                       },
                     })
                   }
-                  className="px-2.5 py-1 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  className="btn-cute-tap px-2.5 py-1 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 cursor-pointer"
                 >
                   Clear Completed ({completedActiveOrders.length})
                 </button>
@@ -2987,8 +2994,8 @@ export function BusinessOwnerDashboard({
           </div>
           {activeOrdersList.length === 0 ? (
             <p className="py-12 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
-              No active customer orders or enquiries.
-              {orders.length > 0 ? ' Cleared orders remain available in the History tab.' : ''}
+              No active customer enquiries.
+              {orders.length > 0 ? ' Cleared enquiries remain available in the History tab.' : ''}
             </p>
           ) : (
             <div className="space-y-4">
@@ -3055,10 +3062,11 @@ export function BusinessOwnerDashboard({
                         const next = e.target.value as OrderStatus;
                         try {
                           await updateCustomerOrderStatus(order, next, order.ownerResponse);
+                          const kind = order.orderType === 'enquiry' ? 'Enquiry' : 'Order';
                           await onRefresh();
-                          notify('ok', `Order updated to "${next}" and ${order.customerName} notified.`);
+                          notify('ok', `${kind} updated to "${next}" and ${order.customerName} notified.`);
                         } catch (err: unknown) {
-                          notify('err', err instanceof Error ? err.message : 'Could not update order.');
+                          notify('err', err instanceof Error ? err.message : 'Could not update enquiry.');
                         }
                       }}
                       className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
@@ -3078,7 +3086,7 @@ export function BusinessOwnerDashboard({
                           ownerResponse: order.ownerResponse || '',
                         })
                       }
-                      className="px-3 py-1.5 text-xs font-semibold border border-indigo-200 bg-indigo-50 text-[#4F46E5] rounded-lg hover:bg-indigo-100 cursor-pointer"
+                      className="btn-cute-tap px-3 py-1.5 text-xs font-semibold border border-indigo-200 bg-indigo-50 text-[#4F46E5] rounded-lg hover:bg-indigo-100 cursor-pointer"
                     >
                       Add Response / Update
                     </button>
@@ -3093,7 +3101,7 @@ export function BusinessOwnerDashboard({
                           introText: `Hello ${order.customerName}, regarding your ${order.orderType} (${formatINR(order.totalAmountINR)}) with ${order.businessName}.`,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#0F172A] text-white rounded-lg hover:bg-[#1E1B4B] disabled:opacity-60 cursor-pointer"
+                      className="btn-cute-tap inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#0F172A] text-white rounded-lg hover:bg-[#1E1B4B] disabled:opacity-60 cursor-pointer"
                     >
                       {quickMsgBusy === order.id ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3127,74 +3135,6 @@ export function BusinessOwnerDashboard({
         </div>
       )}
 
-      {subTab === 'notifications' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display font-bold text-lg text-[#0F172A] flex items-center gap-2">
-              <Bell className="w-5 h-5 text-[#4F46E5]" />
-              Notifications ({unreadNotifCount} unread)
-            </h3>
-            {unreadNotifCount > 0 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await markAllNotificationsRead(notifications);
-                  await onRefresh();
-                  notify('ok', 'All notifications marked as read.');
-                }}
-                className="text-xs font-semibold text-[#4F46E5] hover:underline cursor-pointer"
-              >
-                Mark all read
-              </button>
-            )}
-          </div>
-          {notifications.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
-              No notifications yet.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {notifications.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={async () => {
-                    if (!n.read) await markNotificationRead(n.id);
-                    if (n.linkTab) {
-                      const map: Record<string, OwnerSubTab> = {
-                        jobs: 'jobs',
-                        applications: 'jobs',
-                        investor_requests: 'investor_requests',
-                        requests: 'investor_requests',
-                        orders: 'orders',
-                        network: 'network',
-                        messages: 'network',
-                      };
-                      const next = map[n.linkTab];
-                      if (next) setSubTab(next);
-                    }
-                  }}
-                  className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${
-                    n.read ? 'bg-white border-slate-200' : 'bg-indigo-50/60 border-indigo-200'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-sm text-[#0F172A]">{n.title}</p>
-                      <p className="text-xs text-slate-600 mt-0.5">{n.body}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      {!n.read && <span className="inline-block w-2 h-2 rounded-full bg-[#4F46E5] mb-1" />}
-                      <p className="text-[11px] text-slate-500">{formatDateTime(n.createdAt)}</p>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {subTab === 'history' && (
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3204,7 +3144,7 @@ export function BusinessOwnerDashboard({
                 Activity &amp; Delivery History
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Unified log of job applications, investor requests, customer orders, responses, and outbound email delivery statuses.
+                Unified log of job applications, investor requests, customer enquiries, responses, and outbound email delivery statuses.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -3213,7 +3153,7 @@ export function BusinessOwnerDashboard({
                   { id: 'all', label: 'All' },
                   { id: 'applications', label: `Applications (${applications.length})` },
                   { id: 'investors', label: `Investors (${incomingRequests.length})` },
-                  { id: 'orders', label: `Orders (${orders.length})` },
+                  { id: 'orders', label: `Enquiries (${orders.length})` },
                   { id: 'emails', label: `Email Logs (${emailLogs.length})` },
                 ] as const
               ).map((f) => (
@@ -3370,9 +3310,9 @@ export function BusinessOwnerDashboard({
 
           {(historyFilter === 'all' || historyFilter === 'orders') && (
             <div className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Customer Orders &amp; Enquiries</h4>
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Customer Enquiries</h4>
               {orders.length === 0 ? (
-                <p className="text-xs text-slate-500">No customer order records yet.</p>
+                <p className="text-xs text-slate-500">No customer enquiry records yet.</p>
               ) : (
                 orders.map((o) => (
                   <div key={o.id} className="p-3 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -3400,7 +3340,7 @@ export function BusinessOwnerDashboard({
                           onClick={async () => {
                             await setCustomerOrderCleared(o.id, false);
                             await onRefresh();
-                            notify('ok', `Restored ${o.customerName}'s ${o.orderType} to Customer Orders.`);
+                            notify('ok', `Restored ${o.customerName}'s ${o.orderType} to Customer Enquiries.`);
                           }}
                           className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold border border-indigo-200 text-[#4F46E5] rounded-md hover:bg-indigo-50 cursor-pointer"
                         >
@@ -3413,7 +3353,7 @@ export function BusinessOwnerDashboard({
                         onClick={() =>
                           setConfirmClearModal({
                             title: `Permanently delete ${o.customerName}'s ${o.orderType}?`,
-                            description: 'This permanently deletes the order record from the database for both you and the customer.',
+                            description: 'This permanently deletes the enquiry record from the database for both you and the customer.',
                             confirmLabel: 'Delete Permanently',
                             tone: 'danger',
                             action: async () => {
@@ -3629,10 +3569,12 @@ export function BusinessOwnerDashboard({
         </div>
       )}
 
+      </motion.div>
+
       {/* Confirmation Modal for Business Soft Delete */}
       {confirmDeleteBiz && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
+          <div className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -3676,7 +3618,7 @@ export function BusinessOwnerDashboard({
       {/* Job Application Response / Interview Modal */}
       {appActionModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveAppModal} className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
+          <form onSubmit={handleSaveAppModal} className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display font-bold text-base text-[#0F172A]">
                 Update Application — {appActionModal.app.applicantName}
@@ -3753,7 +3695,7 @@ export function BusinessOwnerDashboard({
       {/* Investor Request Response Modal */}
       {reqActionModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveReqModal} className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
+          <form onSubmit={handleSaveReqModal} className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display font-bold text-base text-[#0F172A]">
                 Respond to {reqActionModal.req.senderName}
@@ -3807,20 +3749,20 @@ export function BusinessOwnerDashboard({
         </div>
       )}
 
-      {/* Customer Order Response Modal */}
+      {/* Customer Enquiry Response Modal */}
       {orderActionModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveOrderModal} className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
+          <form onSubmit={handleSaveOrderModal} className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display font-bold text-base text-[#0F172A]">
-                Update Order — {orderActionModal.order.customerName}
+                Update {orderActionModal.order.orderType === 'enquiry' ? 'Enquiry' : 'Order'} — {orderActionModal.order.customerName}
               </h3>
               <button type="button" onClick={() => setOrderActionModal(null)} className="p-1 text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Order Status</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
               <select
                 value={orderActionModal.status}
                 onChange={(e) => setOrderActionModal({ ...orderActionModal, status: e.target.value as OrderStatus })}
@@ -3867,7 +3809,7 @@ export function BusinessOwnerDashboard({
       {/* Confirmation Modal for Clear / Permanent Delete */}
       {confirmClearModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
+          <div className="modal-pop-in bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${

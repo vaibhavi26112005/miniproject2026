@@ -356,6 +356,10 @@ export function BizTwinAIModule({
           contactEvents: filteredContacts,
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('The AI backend service is not available on this host. Use the full-stack deployment for live AI recommendations.');
+      }
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Could not generate AI suggestions.');
       if (json.aiNarrative) {

@@ -12,14 +12,19 @@ import {
   RefreshCw,
   ArrowRight,
   LogOut,
+  Copy,
+  ExternalLink,
 } from 'lucide-react';
 import {
   formatAuthError,
+  getAuthorizedDomainsConsoleUrl,
   loginWithEmail,
   registerWithEmail,
   resendVerificationEmail,
   resetPasswordEmail,
   signInWithGoogle,
+  signInWithGoogleRedirect,
+  type ParsedAuthError,
 } from '../lib/firebase.ts';
 import type { UserRole } from '../types/index.ts';
 import { BrandLogo } from './BrandLogo.tsx';
@@ -48,6 +53,8 @@ interface AuthModalProps {
   needsEmailVerification?: boolean;
   onRefreshVerification?: () => Promise<boolean>;
   onSwitchAccount?: () => Promise<void>;
+  isHydratingAuth?: boolean;
+  externalError?: ParsedAuthError | null;
 }
 
 export function AuthModal({
@@ -59,6 +66,8 @@ export function AuthModal({
   needsEmailVerification,
   onRefreshVerification,
   onSwitchAccount,
+  isHydratingAuth = false,
+  externalError = null,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'onboarding'>(initialMode);
   const [fullName, setFullName] = useState(existingName || '');
@@ -70,15 +79,25 @@ export function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [selectedRoles, setSelectedRoles] = useState<UserRole[]>(['business_owner', 'customer']);
-  const [loadingAction, setLoadingAction] = useState<'google' | 'submit' | 'verify' | null>(null);
+  const [loadingAction, setLoadingAction] = useState<'google' | 'redirect' | 'submit' | 'verify' | null>(null);
   const [error, setError] = useState('');
+  const [errorMeta, setErrorMeta] = useState<ParsedAuthError | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [success, setSuccess] = useState('');
 
   // Sync modal state when props transition (e.g. login -> Google popup -> onboarding)
   useEffect(() => {
     setMode(initialMode);
     setError('');
+    setErrorMeta(null);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (externalError?.message) {
+      setError(externalError.message);
+      setErrorMeta(externalError);
+    }
+  }, [externalError]);
 
   useEffect(() => {
     if (existingName) {
@@ -113,10 +132,11 @@ export function AuthModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, loadingAction]);
 
-  const loading = loadingAction !== null;
+  const loading = loadingAction !== null || isHydratingAuth;
 
   const switchMode = (nextMode: 'login' | 'register' | 'forgot' | 'onboarding') => {
     setError('');
+    setErrorMeta(null);
     setSuccess('');
     setMode(nextMode);
   };
@@ -130,19 +150,49 @@ export function AuthModal({
     });
   };
 
+  const handleCopyDomain = async (domain: string) => {
+    try {
+      await navigator.clipboard.writeText(domain);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  };
+
   const handleGoogleAuth = async () => {
     setError('');
+    setErrorMeta(null);
     setSuccess('');
     setLoadingAction('google');
     try {
       await signInWithGoogle();
-      // App auth listener handles onboarding vs immediate workspace routing
+      // Keep smooth loading feedback while onAuthStateChanged hydrates workspace/onboarding
+      setSuccess('Google account connected — opening your workspace...');
     } catch (err: unknown) {
       const parsed = formatAuthError(err);
       if (!parsed.isCancelled && parsed.message) {
         setError(parsed.message);
+        setErrorMeta(parsed);
       }
     } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  const handleGoogleRedirectAuth = async () => {
+    setError('');
+    setErrorMeta(null);
+    setSuccess('');
+    setLoadingAction('redirect');
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err: unknown) {
+      const parsed = formatAuthError(err);
+      if (!parsed.isCancelled && parsed.message) {
+        setError(parsed.message);
+        setErrorMeta(parsed);
+      }
       setLoadingAction(null);
     }
   };
@@ -339,9 +389,54 @@ export function AuthModal({
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+          <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2.5">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <span className="leading-relaxed">{error}</span>
+            </div>
+            {errorMeta?.needsDomainAuth && errorMeta.hostname && (
+              <div className="pt-2 border-t border-rose-200/80 space-y-2">
+                <div className="flex items-center justify-between gap-2 bg-white border border-rose-200 rounded-lg px-2.5 py-1.5">
+                  <code className="font-mono text-[11px] text-[#0F172A] truncate">{errorMeta.hostname}</code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDomain(errorMeta.hostname || '')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                  >
+                    {copiedDomain ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    {copiedDomain ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <a
+                  href={getAuthorizedDomainsConsoleUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4F46E5] hover:underline"
+                >
+                  Open Firebase Authorized Domains Settings
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            )}
+            {errorMeta?.suggestRedirect && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void handleGoogleRedirectAuth()}
+                  className="w-full py-2 px-3 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E1B4B] disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {loadingAction === 'redirect' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Redirecting to Google...
+                    </>
+                  ) : (
+                    'Sign in with Redirect Instead'
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -558,10 +653,10 @@ export function AuthModal({
               disabled={loading}
               className="w-full min-h-[44px] py-2.5 px-4 border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-sm font-semibold text-[#0F172A] flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
             >
-              {loadingAction === 'google' ? (
+              {loadingAction === 'google' || isHydratingAuth ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin text-[#4F46E5]" />
-                  <span>Connecting Google Account...</span>
+                  <span>{isHydratingAuth ? 'Opening Your Workspace...' : 'Connecting Google Account...'}</span>
                 </>
               ) : (
                 <>

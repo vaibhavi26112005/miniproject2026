@@ -39,15 +39,19 @@ export async function dispatchEmailNotification(params: EmailDispatchParams): Pr
         eventType: params.eventType,
       }),
     });
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
       const json = (await res.json()) as { deliveryStatus?: string; providerMessage?: string };
       if (json.deliveryStatus === 'sent' || json.deliveryStatus === 'queued_no_provider' || json.deliveryStatus === 'failed') {
         deliveryStatus = json.deliveryStatus;
       }
       if (json.providerMessage) providerMessage = json.providerMessage;
+    } else if (res.ok) {
+      deliveryStatus = 'queued_no_provider';
+      providerMessage = 'Saved in-app notification (email API unavailable on static host).';
     } else {
-      deliveryStatus = 'failed';
-      providerMessage = `Notification email endpoint returned HTTP ${res.status}.`;
+      deliveryStatus = 'queued_no_provider';
+      providerMessage = `Saved in-app notification (email endpoint returned HTTP ${res.status}).`;
     }
   } catch (err: unknown) {
     deliveryStatus = 'failed';

@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { auth, logOut, reloadCurrentUser } from './lib/firebase.ts';
+import {
+  auth,
+  completeGoogleRedirect,
+  formatAuthError,
+  logOut,
+  reloadCurrentUser,
+  type ParsedAuthError,
+} from './lib/firebase.ts';
 import type {
   ActiveDashboardRole,
   BusinessOpportunity,
@@ -61,6 +68,7 @@ import {
   subscribeOrdersForOwner,
 } from './services/firestoreService.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { BrandLogo } from './components/BrandLogo.tsx';
 import { LandingPage } from './components/LandingPage.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { PublicExplorer } from './components/PublicExplorer.tsx';
@@ -75,6 +83,8 @@ const ADMIN_EMAIL = 'v9612466@gmail.com';
 
 function MainApp() {
   const [authReady, setAuthReady] = useState(false);
+  const [isHydratingAuth, setIsHydratingAuth] = useState(false);
+  const [authBootstrapError, setAuthBootstrapError] = useState<ParsedAuthError | null>(null);
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
@@ -243,10 +253,12 @@ function MainApp() {
         setActiveRole(profile.activeRole || profile.roles[0] || 'customer');
         setNeedsOnboarding(false);
         setAuthModal(null);
+        setAuthBootstrapError(null);
         setView('workspace');
         setAuthReady(true);
         void loadUserWorkspaceData(u.uid);
       } else {
+        setAuthBootstrapError(null);
         setNeedsOnboarding(true);
         setAuthReady(true);
       }
@@ -254,21 +266,55 @@ function MainApp() {
     [loadUserWorkspaceData],
   );
 
+  // Gracefully resolve any redirect-based Google sign-in (used on mobile/popup-blocked Vercel sessions)
+  useEffect(() => {
+    let active = true;
+    completeGoogleRedirect().catch((err: unknown) => {
+      if (!active) return;
+      const parsed = formatAuthError(err);
+      if (
+        parsed.isCancelled ||
+        parsed.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        return;
+      }
+      if (parsed.message) {
+        setAuthBootstrapError(parsed);
+        setAuthModal('login');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setFbUser(u);
       if (!u) {
         setUserProfile(null);
         setNeedsOnboarding(false);
+        setIsHydratingAuth(false);
         setAuthReady(true);
         return;
       }
 
+      setIsHydratingAuth(true);
+      setAuthBootstrapError(null);
       try {
         await hydrateAuthenticatedUser(u);
       } catch (err) {
         console.error('Auth state hydration error:', err);
+        const parsed = formatAuthError(err);
+        setAuthBootstrapError({
+          ...parsed,
+          message:
+            parsed.message ||
+            'Signed in, but could not load your workspace profile. Check your connection and try again.',
+        });
         setAuthReady(true);
+      } finally {
+        setIsHydratingAuth(false);
       }
     });
     return unsub;
@@ -353,8 +399,12 @@ function MainApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-[#4F46E5] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-4">
+        <BrandLogo />
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+          <div className="w-4 h-4 border-2 border-[#4F46E5] border-t-transparent rounded-full animate-spin" />
+          <span>Preparing your workspace...</span>
+        </div>
       </div>
     );
   }
@@ -504,7 +554,6 @@ function MainApp() {
                   connections={connections}
                   messages={messages}
                   orders={ownerOrders}
-                  notifications={notifications}
                   emailLogs={emailLogs}
                   requestedTab={requestedTab?.role === 'business_owner' ? requestedTab : null}
                   salesRecords={salesRecords}
@@ -583,6 +632,7 @@ function MainApp() {
             onClose={() => {
               setAuthModal(null);
               setNeedsOnboarding(false);
+              setAuthBootstrapError(null);
             }}
             existingEmail={fbUser?.email || ''}
             existingName={fbUser?.displayName || ''}
@@ -590,6 +640,8 @@ function MainApp() {
             needsEmailVerification={Boolean(fbUser && !fbUser.emailVerified)}
             onRefreshVerification={handleRefreshVerification}
             onSwitchAccount={handleSwitchAccount}
+            isHydratingAuth={isHydratingAuth}
+            externalError={authBootstrapError}
           />
         )}
       </AnimatePresence>
